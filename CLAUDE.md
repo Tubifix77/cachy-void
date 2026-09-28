@@ -146,6 +146,32 @@ rewrites the whole file with CRLF and Void then fails it with `/usr/bin/env: 'ba
 Always write with `newline="\n"`, and check `read_bytes().count(b"\r\n")` before
 deploying. The Python suite will not catch it — it runs under Linux Python in WSL.
 
+**Reaching the live testbed.** Drive it from the ordinary Bash tool with plain
+`ssh` and `scp` against an alias in the operator's `~/.ssh/config` — `ssh
+homelab '<cmd>'`, `scp <local> homelab:<remote>`, `scp homelab:<remote>
+<local>`. The alias is key-based with `BatchMode yes`, so there is no password
+prompt and a dead connection fails immediately instead of hanging on one. There
+is **no MCP ssh transport**; anything that referred to one (`mcp__ssh-remote__*`)
+is gone, and so is its ~60-300s call cap — but the Bash tool has its own
+timeout, so a genuinely long job still wants `setsid nohup … &` plus a
+done-marker and polling. The host/user live in the operator's ssh config and
+local notes, deliberately not here: this repo is host-agnostic, the testbed is
+incidental (see the `test-targets` memory), and CLAUDE.md is committed.
+
+**Ask before anything destructive on that machine** — deleting files, restarting
+services, installing packages. And two traps that have each cost real time:
+
+- **Never `pkill -f` / `pgrep -f` a pattern that also matches your own command.**
+  The remote shell's command line *contains* the pattern, so `pgrep` matches it
+  and `pkill` kills your own session — three times in one day on 2026-09-24,
+  twice fatally. Match on something that cannot include the search itself
+  (`pgrep -x python3 -a | grep <thing>`) or use an exact pid.
+- **That box's login shell is zsh, which does NOT word-split unquoted
+  variables.** `CLI="python3 x.py --config y"; $CLI --status` runs *nothing*,
+  and a `grep -c` over that empty stream reports 0 — a check that passes because
+  it measured an empty stream rather than because the thing was true. Write
+  remote commands out literally.
+
 ## Invariants To Never Violate (spec §0, I1–I7)
 
 **Scope — read this before judging "is X against the philosophy?" or proposing any addition.** These invariants govern how packages are **built/packaged** and the **init system** — NOT which stock apps you install or which system defaults you set. `xbps-install` of any stock prebuilt Void binary that runs under runit is always the blessed path (identical in kind to installing mesa or gamemode). Installing/removing an app, choosing a tray applet, or swapping a system default (e.g. `dhcpcd` → NetworkManager) is normal user config — **never** an invariant question. You only cross a line by: source-building outside the allowlist (with the v3/`-O3` toolchain), editing upstream-tracked `void-packages` files, touching the bootstrap blacklist, or bringing in systemd. **Decision rubric:** build/packaging/init action → check I1–I7 below; install/remove/config a stock thing → allowed, stop. Re-check against the *literal* invariants — do **not** extrapolate from a sense of "lean" (that is taste, not a rule; see the recurring mistake in memory `invariants-are-build-scoped`).
