@@ -146,31 +146,18 @@ rewrites the whole file with CRLF and Void then fails it with `/usr/bin/env: 'ba
 Always write with `newline="\n"`, and check `read_bytes().count(b"\r\n")` before
 deploying. The Python suite will not catch it — it runs under Linux Python in WSL.
 
-**Reaching the live testbed.** Drive it from the ordinary Bash tool with plain
-`ssh` and `scp` against an alias in the operator's `~/.ssh/config` — `ssh
-homelab '<cmd>'`, `scp <local> homelab:<remote>`, `scp homelab:<remote>
-<local>`. The alias is key-based with `BatchMode yes`, so there is no password
-prompt and a dead connection fails immediately instead of hanging on one. There
-is **no MCP ssh transport**; anything that referred to one (`mcp__ssh-remote__*`)
-is gone, and so is its ~60-300s call cap — but the Bash tool has its own
-timeout, so a genuinely long job still wants `setsid nohup … &` plus a
-done-marker and polling. The host/user live in the operator's ssh config and
-local notes, deliberately not here: this repo is host-agnostic, the testbed is
-incidental (see the `test-targets` memory), and CLAUDE.md is committed.
-
-**Ask before anything destructive on that machine** — deleting files, restarting
-services, installing packages. And two traps that have each cost real time:
-
-- **Never `pkill -f` / `pgrep -f` a pattern that also matches your own command.**
-  The remote shell's command line *contains* the pattern, so `pgrep` matches it
-  and `pkill` kills your own session — three times in one day on 2026-09-24,
-  twice fatally. Match on something that cannot include the search itself
-  (`pgrep -x python3 -a | grep <thing>`) or use an exact pid.
-- **That box's login shell is zsh, which does NOT word-split unquoted
-  variables.** `CLI="python3 x.py --config y"; $CLI --status` runs *nothing*,
-  and a `grep -c` over that empty stream reports 0 — a check that passes because
-  it measured an empty stream rather than because the thing was true. Write
-  remote commands out literally.
+**Verifying on the live box: a command that never ran reports success.** How to
+reach the testbed is operator-local and lives in the machine's user-level
+instructions, not here — this repo is host-agnostic and the testbed is
+incidental (`test-targets` memory). What belongs here is the way remote
+verification lies. That box's login shell is **zsh, which does not word-split
+unquoted variables**, so a remote `CLI="python3 x.py --config y"; $CLI --status`
+executes *nothing at all* — and a `grep -c` over the resulting empty stream
+reports `0`, which reads exactly like "clean". On 2026-09-24 that produced a
+green check for a section-mark sweep that had measured an empty stream. Write
+remote commands out literally, and prefer a positive signal (a line count, an
+expected string) over the absence of a bad one. Same family as the three tests
+that were green because they agreed with the bug.
 
 ## Invariants To Never Violate (spec §0, I1–I7)
 
