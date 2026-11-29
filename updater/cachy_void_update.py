@@ -1788,7 +1788,7 @@ def cmd_status(xbps, config: Config, out=print, run=_run,
         # The findings worth acting on, hoisted out of the GPU panel: they used
         # to exist only there, so a kernel with no driver module was invisible
         # until someone thought to press a button about it.
-        for line in gpu_attention(xbps, run):
+        for line in gpu_attention(xbps, run, dkms_lines=ds):
             out("    " + line)
     except OSError:
         pass
@@ -3449,7 +3449,7 @@ _NVIDIA_FAMILY_NAME = {"gf": "Fermi", "gk": "Kepler", "gm": "Maxwell",
                        "ga": "Ampere", "ad": "Ada"}
 
 
-def gpu_attention(xbps, run) -> list:
+def gpu_attention(xbps, run, dkms_lines=None) -> list:
     """The GPU findings that should FIND a user, not wait behind a button.
 
     Two of them, and both were reachable only by pressing "GPU / drivers":
@@ -3467,13 +3467,19 @@ def gpu_attention(xbps, run) -> list:
 
     Read-only, and silent when there is nothing to say — a probe that cannot
     look returns nothing rather than inventing a fault.
+
+    ``dkms_lines``: a caller that has already run ``dkms status`` passes its
+    lines. It costs ~2.5 s on the testbed, and --status was paying it twice.
     """
     lines = []
-    try:
-        ds = [l for l in (run(["dkms", "status"]).stdout or "").splitlines()
-              if l.strip()]
-    except OSError:
-        return lines
+    if dkms_lines is not None:
+        ds = [l for l in dkms_lines if l.strip()]
+    else:
+        try:
+            ds = [l for l in (run(["dkms", "status"]).stdout or "").splitlines()
+                  if l.strip()]
+        except OSError:
+            return lines
     if not ds:
         return lines
     try:

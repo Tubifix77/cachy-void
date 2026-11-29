@@ -3236,6 +3236,21 @@ class GpuAttentionTests(unittest.TestCase):
         run = self._runner("", "")
         self.assertEqual(cli.gpu_attention(FakeXbps(), run), [])
 
+    def test_status_runs_dkms_once_and_still_warns(self):
+        # `dkms status` took 2.5 s on the testbed and --status ran it twice
+        # (tier [5] itself, then gpu_attention). The findings must survive
+        # being handed the lines instead of fetching them.
+        calls = []
+        inner = self._runner(self.ONE_BUILT, "6.12.108_1-cachy\n6.18.38_1\n")
+
+        def run(args, cwd=None):
+            calls.append(list(args))
+            return inner(args, cwd)
+        out = Sink()
+        cli.cmd_status(FakeXbps(), _config([]), out=out, run=run)
+        self.assertEqual(sum(1 for a in calls if a[:2] == ["dkms", "status"]), 1)
+        self.assertIn("6.18.38_1 has NO out-of-tree", out.text())
+
 
 class SystemPassUsesAFreshIndexTests(unittest.TestCase):
     """The §4.5a pass must not decide from a stale on-disk index.

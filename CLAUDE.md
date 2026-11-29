@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 **Done — installed, live, and in continuous daily use** (this was the vacation
 machine). The distro overlay, branding, runit services, and the Python updater engine
 (`updater/engine/`: xbps, grub, snapshot, trust, journal, health, health_daemon) are all
-built and covered by a real test suite (`updater/tests/`, 21 files + a shell harness; 752 tests). `architecture.md`
+built and covered by a real test suite (`updater/tests/`, 21 files + a shell harness; 753 tests). `architecture.md`
 remains the authoritative spec for anything new; if anything disagrees with it, the spec
 wins.
 
@@ -217,10 +217,12 @@ about intrusiveness, and it is the reason the overlay has stayed additive in
 - **A build log is written LIVE, not on exit.** `xbps.build()` captured the whole build in memory and wrote the file only after the compiler returned, so for the 40 minutes to six hours of a kernel build there was no file at all — nothing for a person, the tray or the window to watch — and an interrupted build, the one most worth reading, left nothing behind, which sits badly beside the §7.5 rule of deliberately KEEPING failed build trees for forensics. `_stream_to_log()` is the default build runner and flushes per line; `Xbps.stream` is the injectable seam. `build()` without a `log_path` still uses the captured runner, which is what the tests use — and any new build code path must still go through `xbps_src_argv()`, because the last one that did not silently dropped `-m` and filled the root partition.
 - **A read-only check must not cost one subprocess per installed package.**
   `build_queue` asked `xbps-query -p pkgver` for EVERY installed package to
-  compute versions it only ever reads for allowlist targets: ~550 processes
-  per `--status` on a desktop install, ~10 s of the window's "Checking for
-  updates…" (2026-11-29, owner: tired of the wait). Now 12 calls, ~2 s, most
-  of it the one network fetch. `test_versions_are_queried_for_targets_only`
-  holds the line; anything new that loops over `installed()` should be
-  checked against it.
+  compute versions it only ever reads for allowlist targets: one process per
+  package, ~1000 on the testbed, and `dkms status` (2.5 s there) ran twice.
+  Measured on the testbed 2026-11-29 (owner: tired of the wait): `--status`
+  **70 s → 9.6 s**, output byte-identical. What remains is real work — the
+  network index fetch, dkms, the kernel inventory, ~2 s each.
+  `test_versions_are_queried_for_targets_only` and
+  `test_status_runs_dkms_once_and_still_warns` hold the line; anything new
+  that loops over `installed()` should be checked against them.
 - **Front-end vocabularies are asserted, not documented.** `--pending`'s `attention` tokens are `ATTENTION_TOKENS` in the CLI and `REASON_TEXT` in the tray, and a test requires the two sets to be equal. The tray filters unknown tokens silently, so a token on one side only is not a visible bug — it is a tray that says nothing about something real, which happened twice. Same family: the GUI and tray share the socket name and keyword as duplicated literals, also test-asserted. When a message must be true for *this* run (does this press compile? does this box update itself?), derive it from the CLI's own output — never re-derive in a front-end, never hardcode.
