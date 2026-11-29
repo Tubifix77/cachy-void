@@ -2898,6 +2898,13 @@ def cmd_commit(xbps, config: Config, *, assume_yes: bool, dry_run: bool,
     kernel-path failure withholds the kernel and userspace still proceeds.
     """
     _report_previous_run(config, out)
+    if not dry_run:
+        # Catch-up for any prune the boot-time promotion could not do, and for
+        # installs that piled kernels up before pruning existed. Safe at the
+        # start: it only acts while running the proven kernel with nothing on
+        # trial, and a kernel this run installs is package-owned, which
+        # `vkpurge` never lists.
+        prune_superseded_kernels(config, out=out, run=run)
     _kernel_synthesis(config, xbps, out)
 
     try:
@@ -3186,31 +3193,77 @@ def cmd_rollback(config: Config, out=print, run=_run) -> int:
 
 
 # ==========================================================================
-# Old-kernel inventory (§2.5/§4.7 — suggest, never purge)
+# Old-kernel inventory and pruning (§2.5/§4.7)
 # ==========================================================================
 # `vkpurge list` also prints "current", which is the /boot/vmlinuz-current
 # SYMLINK, not a kernel. Offering it as removable would invite a user to delete
 # their boot symlink, so it is filtered here in one place for every caller.
 VKPURGE_NON_KERNELS = frozenset({"current"})
 
+# The only shape of kernel the updater will ever remove: one of OUR builds.
+# Anchored and glob-free on purpose -- `vkpurge rm` treats its argument as a
+# shell pattern, so "*" would mean every kernel. The sudoers grant carries the
+# same expression, so the boundary holds even if this check were bypassed.
+CACHY_KVER = re.compile(r"^[0-9][0-9.]*_[0-9]+-cachy$")
+
+# Not a "keep N" setting: the rule is the owner's, and it is about meaning,
+# not count. If the newest kernel fails you go back to the one that worked
+# before it -- never further -- so that one stays and nothing older earns its
+# ~250 MB plus a DKMS build per driver. The kernel template inherits Void's
+# `preserve=yes` (an upgrade leaves the old kernel's files in place) and the
+# nightly builds a kernel per upstream bump, so before this the pile grew by
+# one kernel and one DKMS build every week or so.
+
 
 @dataclass(frozen=True)
 class OldKernel:
     kver: str
     size_kb: Optional[int]
-    role: str            # "removable" | "fallback" | "running"
+    role: str   # "running" | "fallback" | "superseded" (ours, auto) | "removable" (not ours)
+
+
+def _bare_kver(kver: str) -> str:
+    """``6.12.116_1-cachy`` -> ``6.12.116_1`` for ``xbps-uhelper cmpver``."""
+    return kver[:-len("-cachy")] if kver.endswith("-cachy") else kver
+
+
+def kernel_spare(listed: Sequence[str], *, known_good: str,
+                 previous_good: str = "",
+                 vercmp: Callable[[str, str], int]) -> str:
+    """The one leftover kernel to keep as the way back from ``known_good``.
+
+    ``previous_good`` is recorded at promotion -- the known-good kernel the
+    new one replaced, i.e. genuinely the last one that worked. State files
+    written before that record existed have none, so the newest of our
+    kernels older than ``known_good`` stands in -- never one NEWER than it (a
+    candidate that failed its trial is not a way back).
+    """
+    if previous_good and previous_good in listed:
+        return previous_good
+    if not known_good:
+        return ""
+    older = [k for k in listed if CACHY_KVER.match(k) and k != known_good
+             and vercmp(_bare_kver(k), _bare_kver(known_good)) < 0]
+    if not older:
+        return ""
+    best = older[0]
+    for k in older[1:]:
+        if vercmp(_bare_kver(k), _bare_kver(best)) > 0:
+            best = k
+    return best
 
 
 def classify_old_kernels(vkpurge_lines: Sequence[str], *,
                          known_good: str = "", running: str = "",
+                         spare: str = "", prunable: bool = False,
                          size_of: Optional[Callable[[str], Optional[int]]] = None
                          ) -> list[OldKernel]:
-    """Annotate `vkpurge list` output so a human can act on it safely.
+    """Annotate `vkpurge list` output with what will happen to each kernel.
 
-    Leftover kernel files are not interchangeable: one of them may be the
-    recorded rollback target, and one may be the kernel currently running.
-    Naming which is which is the difference between a useful suggestion and a
-    dangerous one — so roles are computed, never left to the reader.
+    Leftover kernel files are not interchangeable: one may be the kernel
+    running now, one the way back. Roles are computed, never left to the
+    reader. ``prunable`` says whether the updater removes our superseded
+    kernels itself right now (only while running the proven kernel).
     """
     items: list[OldKernel] = []
     for raw in vkpurge_lines:
@@ -3219,8 +3272,10 @@ def classify_old_kernels(vkpurge_lines: Sequence[str], *,
             continue
         if running and kver == running:
             role = "running"
-        elif known_good and kver == known_good:
+        elif kver and kver in (known_good, spare):
             role = "fallback"
+        elif prunable and CACHY_KVER.match(kver):
+            role = "superseded"
         else:
             role = "removable"
         items.append(OldKernel(kver, size_of(kver) if size_of else None, role))
@@ -3228,31 +3283,107 @@ def classify_old_kernels(vkpurge_lines: Sequence[str], *,
 
 
 def old_kernel_lines(items: Sequence[OldKernel]) -> list[str]:
-    """Render the inventory, warning when superseded kernels are piling up.
-
-    Deliberately no auto-purge (§2.5/§4.7): a kernel that boots healthy today
-    can still fail next week on suspend or a codec path, and rebuilding one
-    costs hours. Piling up silently is the only part worth fixing, so it is
-    reported instead of resolved.
-    """
+    """Render the inventory. Our superseded kernels say when they go; a
+    kernel the overlay did not build keeps its manual command, because it is
+    not the overlay's to remove."""
     lines: list[str] = []
     for k in items:
         size = f"{k.size_kb // 1024} MB" if k.size_kb else "size unknown"
         if k.role == "fallback":
-            lines.append(f"{k.kver} — {size}   [rollback target: KEEP]")
+            lines.append(f"{k.kver} — {size}   [the way back if the newest "
+                         "kernel fails: KEEP]")
         elif k.role == "running":
             lines.append(f"{k.kver} — {size}   [currently running: KEEP]")
+        elif k.role == "superseded":
+            lines.append(f"{k.kver} — {size}   (superseded — the next update "
+                         "removes it)")
         else:
-            lines.append(f"{k.kver} — {size}   (remove: sudo vkpurge rm {k.kver})")
-    spare = [k for k in items if k.role == "removable"]
-    if len(spare) > 1:
-        total = sum(k.size_kb or 0 for k in spare) // 1024
-        lines.append(
-            f"warning: {len(spare)} superseded kernels are piling up"
-            + (f" (~{total} MB)" if total else "")
-            + " — one spare is enough. Purges stay manual; "
-              "remove the oldest first.")
+            lines.append(f"{k.kver} — {size}   (remove: sudo vkpurge rm "
+                         f"{k.kver})")
     return lines
+
+
+def _cmpver(run) -> Callable[[str, str], int]:
+    """``xbps-uhelper cmpver`` through the injected runner (0 ==, 1 >, 255 <)."""
+    def cmp(a: str, b: str) -> int:
+        try:
+            rc = run(["xbps-uhelper", "cmpver", a, b]).returncode
+        except OSError:
+            return 0
+        return 0 if rc == 0 else (1 if rc == 1 else -1)
+    return cmp
+
+
+@dataclass(frozen=True)
+class KernelPrunePlan:
+    listed: list
+    known_good: str
+    running: str
+    spare: str
+    prunable: bool     # the kernel state allows removing kernels right now
+    doomed: list       # what a prune would remove right now
+
+
+def kernel_prune_plan(config: Config, run) -> KernelPrunePlan:
+    """Read-only: which leftover kernels stay, and which go (best-effort)."""
+    listed: list[str] = []
+    try:
+        cp = run(["vkpurge", "list"])
+        if cp.returncode == 0:
+            listed = [l.strip() for l in (cp.stdout or "").splitlines()
+                      if l.strip() and l.strip() not in VKPURGE_NON_KERNELS]
+    except OSError:
+        pass
+    state: dict = {}
+    try:
+        state = grub.KernelStateStore(config.kernel_state_path).load()
+    except (OSError, grub.GrubError):
+        pass
+    good = (state.get("known_good") or {}).get("kver") or ""
+    prev = state.get("previous_good") or ""
+    try:
+        running = os.uname().release
+    except (AttributeError, OSError):
+        running = ""
+    # Only while nothing is on trial and the running kernel is the proven one:
+    # during a trial the newest kernel is unproven, and someone who booted an
+    # older kernel by hand is telling us something we must not overrule.
+    prunable = (state.get("state") == "TRACKING" and bool(good)
+                and running == good)
+    spare = kernel_spare(listed, known_good=good, previous_good=prev,
+                         vercmp=_cmpver(run)) if listed else ""
+    doomed = [k for k in listed if prunable and CACHY_KVER.match(k)
+              and k not in (good, running, spare)]
+    return KernelPrunePlan(listed, good, running, spare, prunable, doomed)
+
+
+def prune_superseded_kernels(config: Config, out=print, run=_run) -> list[str]:
+    """Remove our kernels older than the way back; return what was removed.
+
+    Never fatal: a kernel that could not be removed is reported and the run
+    carries on -- leftover files cost disk, not correctness. `vkpurge rm` runs
+    Void's pre-remove DKMS hook, so the driver builds for that kernel go too.
+    """
+    plan = kernel_prune_plan(config, run)
+    if not plan.doomed:
+        return []
+    keep = plan.known_good + (f" and {plan.spare} (the way back)"
+                              if plan.spare else "")
+    out(f"kernel: removing {len(plan.doomed)} superseded kernel(s); keeping "
+        f"{keep}")
+    sudo = _sudo(run)
+    removed: list[str] = []
+    for k in plan.doomed:
+        try:
+            ok = sudo(["vkpurge", "rm", k]).returncode == 0
+        except OSError:
+            ok = False
+        if ok:
+            removed.append(k)
+            out(f"  removed {k}")
+        else:
+            out(f"  warning: could not remove {k} (by hand: sudo vkpurge rm {k})")
+    return removed
 
 
 def _kernel_inventory(config: Config, run) -> list[OldKernel]:
@@ -3264,24 +3395,10 @@ def _kernel_inventory(config: Config, run) -> list[OldKernel]:
         except (OSError, ValueError, IndexError):
             return None
 
-    try:
-        cp = run(["vkpurge", "list"])
-        raw = [l for l in (cp.stdout or "").splitlines() if l.strip()] \
-            if cp.returncode == 0 else []
-    except OSError:
-        return []
-    good = ""
-    try:
-        state = grub.KernelStateStore(config.kernel_state_path).load()
-        good = (state.get("known_good") or {}).get("kver") or ""
-    except (OSError, grub.GrubError):
-        pass
-    try:
-        running = os.uname().release
-    except (AttributeError, OSError):
-        running = ""
-    return classify_old_kernels(raw, known_good=good, running=running,
-                                size_of=_size)
+    plan = kernel_prune_plan(config, run)
+    return classify_old_kernels(plan.listed, known_good=plan.known_good,
+                                running=plan.running, spare=plan.spare,
+                                prunable=plan.prunable, size_of=_size)
 
 
 # ==========================================================================
@@ -3320,10 +3437,9 @@ def cmd_clean(config: Config, *, assume_yes: bool, dry_run: bool = False,
     boundary (this adds exactly the two ``xbps-remove`` maintenance forms — the
     minimal widening, nothing that can name a package).
 
-    Old kernels are **suggested, never purged**: §2.5/§4.7 make kernel removal a
-    manual step (always keep the last known-good kernel until the new one has
-    survived a real session), so this only prints ``vkpurge list`` output. The
-    ``vkpurge`` binary is deliberately absent from the sudoers grant.
+    Old kernels are only reported here: our superseded ones are removed by the
+    update itself (``prune_superseded_kernels``), keeping the running kernel
+    and the way back; anything else carries its manual ``vkpurge`` command.
     """
     sudo = _sudo(run)
 
@@ -3370,11 +3486,11 @@ def cmd_clean(config: Config, *, assume_yes: bool, dry_run: bool = False,
             " re-run)")
         orphans = []          # cache cleaning below is unaffected
 
-    # old kernels — SUGGEST ONLY (never purge; §2.5/§4.7)
+    # old kernels — reported here; the update itself removes our superseded
+    # ones (prune_superseded_kernels), so Clean up never second-guesses it.
     inv = _kernel_inventory(config, run)
     if inv:
-        out("\nold kernel files present (NOT removed — kernel purges "
-            "are manual):")
+        out("\nold kernel files present:")
         for line in old_kernel_lines(inv):
             out(f"    {line}")
 
@@ -3716,26 +3832,31 @@ def cmd_gpu(xbps, config: Config, out=print, run=_run) -> int:
     except (AttributeError, OSError):
         running = ""
     if ds:
-        # Which leftover kernels are merely spares? Lets the list say why a
-        # build exists for a kernel you may be about to purge.
+        # Say why a build exists for each leftover kernel, and what happens
+        # to it: a DKMS build lives and dies with its kernel, so this list
+        # grows exactly as fast as old kernels are kept.
         try:
-            spares = {k.kver for k in _kernel_inventory(config, run)
-                      if k.role == "removable"}
+            roles = {k.kver: k.role for k in _kernel_inventory(config, run)}
         except OSError:
-            spares = set()
+            roles = {}
+        notes = {
+            "fallback": "   (the way back if the newest kernel fails)",
+            "superseded": "   (superseded kernel — the next update removes it)",
+        }
         out(f"\nDKMS modules ({len(ds)}):")
         for l in ds:
+            # Match the kernel FIELD (the one before the architecture, in both
+            # dkms layouts): a substring test confuses 6.12.95_1 with
+            # 6.12.95_1-cachy.
+            parts = [p.strip() for p in l.partition(":")[0].split(",")]
+            kver = parts[-2] if len(parts) >= 3 else ""
             note = ""
-            if running and running in l:
+            if running and kver == running:
                 note = "   <- running kernel"
-            else:
-                # Name the command, never "see Clean up": Clean up NEVER removes
-                # kernels (§2.5/§4.7), so pointing at it promised something it
-                # deliberately will not do — and a user who had just run it was
-                # rightly confused that the kernel was still there.
-                hit = next((s for s in spares if s in l), "")
-                if hit:
-                    note = f"   (superseded kernel — remove: sudo vkpurge rm {hit})"
+            elif roles.get(kver) in notes:
+                note = notes[roles[kver]]
+            elif roles.get(kver) == "removable":
+                note = f"   (old kernel — remove: sudo vkpurge rm {kver})"
             out("    " + l + note)
         if any("installed" not in l.lower() for l in ds):
             out("    warning: a DKMS module is NOT 'installed' — it may be "
@@ -4331,6 +4452,10 @@ def main(argv: Optional[Sequence[str]] = None, *,
             decision = daemon.confirm_boot()
             if decision != _health_mod.NOOP:
                 out(f"health-daemon: confirm decision = {decision}")
+            if decision == _health_mod.PROMOTE:
+                # The new kernel just proved itself, so the one it replaced
+                # becomes the way back and anything older is superseded.
+                prune_superseded_kernels(config, out=out)
             outcome = daemon.run_loop()
             if outcome == DEGRADED:
                 # Under runit an immediate clean exit means respawn-spin (§8.7

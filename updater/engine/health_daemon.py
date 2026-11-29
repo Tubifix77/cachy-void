@@ -302,6 +302,12 @@ class HealthDaemon:
     def _promote_state(self, state: dict, cand: Optional[str]) -> None:
         try:
             cand_obj = state.get("candidate") or {}
+            # The kernel this one replaces is, by definition, the last one
+            # that worked: it is the way back, and the CLI's kernel prune
+            # keeps it while removing anything older.
+            prev = (state.get("known_good") or {}).get("kver")
+            if prev and prev != cand:
+                state["previous_good"] = prev
             state["state"] = "TRACKING"
             state["known_good"] = {"kver": cand,
                                    "grub_ref": (state.get("grub") or {}).get("candidate_ref")}

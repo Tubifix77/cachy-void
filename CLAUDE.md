@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 **Done — installed, live, and in continuous daily use** (this was the vacation
 machine). The distro overlay, branding, runit services, and the Python updater engine
 (`updater/engine/`: xbps, grub, snapshot, trust, journal, health, health_daemon) are all
-built and covered by a real test suite (`updater/tests/`, 21 files + a shell harness; 753 tests). `architecture.md`
+built and covered by a real test suite (`updater/tests/`, 22 files + a shell harness; 768 tests). `architecture.md`
 remains the authoritative spec for anything new; if anything disagrees with it, the spec
 wins.
 
@@ -166,7 +166,7 @@ that were green because they agreed with the bug.
 - **Additive overlay only**: never modify upstream-tracked `void-packages` files; customizations are new `srcpkgs/*` dirs or untracked `etc/conf`. This is what keeps `git pull --rebase` conflict-free. (This is a *build-tree* rule — it is about `void-packages`, not about system config or which services you run.)
 - **Bootstrap blacklist**: `glibc`, `musl`, `gcc`, `binutils`, `xbps`, `runit`, `base-files` are never built or replaced locally. Blacklist beats allowlist.
 - **runit only**: services via runit dirs, scheduling via `snooze`, zram via `zramen`. No systemd units/timers/zram-generator.
-- **Fail-fast, system intact**: no system mutation unless all builds succeeded; single sudo boundary — exactly the commands enumerated in spec §4.1 (`xbps-install`, `sv`, `xcheckrestart`, `xbps-pkgdb`, the three GRUB staging binaries `grub-set-default`/`grub-reboot`/`grub-editenv`, and the §9.5 btrfs snapshot ops `btrfs subvolume snapshot -r`/`delete`/`list`), plus the user-facing maintenance/"update everything" grants — `xbps-remove -o|-O -n|-y` (`--clean`: orphans + cache only; these flags cannot name a package), `flatpak update --system -y` (folded into Update; only refreshes installed refs), and the read-only `dmesg --level=emerg,alert,crit` (§8.7 H2 — `dmesg_restrict=1` denies the unprivileged daemon) — nothing else. Note `btrfs subvolume create` is deliberately **not** in the updater's grant — the `/.cachy-snapshots` subvol is created once by `deploy.sh` (which already runs as root); the engine only takes/prunes snapshots inside it. `vkpurge` is deliberately **not** granted: kernel purges stay manual (§2.5/§4.7); `--clean` only *suggests* them.
+- **Fail-fast, system intact**: no system mutation unless all builds succeeded; single sudo boundary — exactly the commands enumerated in spec §4.1 (`xbps-install`, `sv`, `xcheckrestart`, `xbps-pkgdb`, the three GRUB staging binaries `grub-set-default`/`grub-reboot`/`grub-editenv`, and the §9.5 btrfs snapshot ops `btrfs subvolume snapshot -r`/`delete`/`list`), plus the user-facing maintenance/"update everything" grants — `xbps-remove -o|-O -n|-y` (`--clean`: orphans + cache only; these flags cannot name a package), `flatpak update --system -y` (folded into Update; only refreshes installed refs), and the read-only `dmesg --level=emerg,alert,crit` (§8.7 H2 — `dmesg_restrict=1` denies the unprivileged daemon) — nothing else. Note `btrfs subvolume create` is deliberately **not** in the updater's grant — the `/.cachy-snapshots` subvol is created once by `deploy.sh` (which already runs as root); the engine only takes/prunes snapshots inside it. `vkpurge rm` is granted for exactly one Cachy-Void kernel by exact name (a sudo regex — `vkpurge` takes shell patterns, so no glob, no `all`): the update keeps the running kernel and the way back and removes our older ones (§2.5).
 - **Deps stay binary**: only allowlist targets compile from source; never recursively source-build dependencies.
 - **32-bit multilib stays upstream**: never cross-build i686 with `x86-64-v*` flags.
 - **No `mitigations=off`**, and `-f`/`--force` is sanctioned only for the same-pkgver overlay takeover (spec §4.6).
@@ -225,4 +225,14 @@ about intrusiveness, and it is the reason the overlay has stayed additive in
   `test_versions_are_queried_for_targets_only` and
   `test_status_runs_dkms_once_and_still_warns` hold the line; anything new
   that loops over `installed()` should be checked against them.
+- **Old kernels: keep the running one and the way back; the update removes
+  the rest.** Our template inherits Void's `preserve=yes`, and the nightly
+  builds a kernel per upstream bump, so under the old "purges stay manual"
+  rule the testbed had seven kernels and eight DKMS builds by 2026-11-29. The
+  owner's rule: after a black screen you go back to the kernel that worked
+  before, never further. `previous_good` is recorded at promotion; the prune
+  runs after promotion and at the start of every real `--commit`, only in
+  `TRACKING` while running `known_good`, only on `-cachy` kernels.
+  `test_kernel_prune.py` ties the sudoers regex to `CACHY_KVER` — change one
+  and the test makes you change the other.
 - **Front-end vocabularies are asserted, not documented.** `--pending`'s `attention` tokens are `ATTENTION_TOKENS` in the CLI and `REASON_TEXT` in the tray, and a test requires the two sets to be equal. The tray filters unknown tokens silently, so a token on one side only is not a visible bug — it is a tray that says nothing about something real, which happened twice. Same family: the GUI and tray share the socket name and keyword as duplicated literals, also test-asserted. When a message must be true for *this* run (does this press compile? does this box update itself?), derive it from the CLI's own output — never re-derive in a front-end, never hardcode.

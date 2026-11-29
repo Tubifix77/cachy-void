@@ -14,8 +14,12 @@
 # --clean (maintenance) adds exactly the two xbps-remove forms below: orphan
 # removal (-o) and obsolete-cache cleaning (-O), each preview (-n) and apply
 # (-y). These flags cannot name a package, so the grant can only remove orphans
-# or tidy the cache — never an arbitrary package. Kernel purges stay MANUAL
-# (§2.5/§4.7): vkpurge is deliberately NOT granted here.
+# or tidy the cache — never an arbitrary package.
+# Superseded kernels: `vkpurge rm` of exactly ONE Cachy-Void kernel by exact
+# name (a sudo regex, sudo >= 1.9.10). vkpurge treats its argument as a shell
+# pattern, so the expression admits no glob, no `all`, no stock kernel and no
+# second argument; vkpurge itself refuses the running and package-owned
+# kernels. The updater keeps the running kernel and the way back (§2.5).
 # An updater must update EVERYTHING or it gives false security: system-wide
 # Flatpak apps are refreshed via exactly `flatpak update --system -y` (per-user
 # installs need no privilege and are not granted here). That one form only
@@ -28,6 +32,7 @@ Cmnd_Alias CACHY_VOID_UPDATE = /usr/bin/xbps-install, /usr/bin/sv, /usr/bin/xche
     /usr/sbin/btrfs subvolume snapshot -r *, /usr/sbin/btrfs subvolume delete *, /usr/sbin/btrfs subvolume list *, \
     /usr/bin/xbps-remove -o -n, /usr/bin/xbps-remove -o -y, /usr/bin/xbps-remove -O -n, /usr/bin/xbps-remove -O -y, \
     /usr/bin/flatpak update --system -y, \
+    /usr/bin/vkpurge ^rm [0-9][0-9.]*_[0-9]+-cachy$, \
     /usr/bin/dmesg --level=emerg\,alert\,crit
 
 @USER@ ALL=(root) NOPASSWD: CACHY_VOID_UPDATE

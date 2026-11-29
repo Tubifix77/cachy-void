@@ -1481,7 +1481,7 @@ class NoKernelScopeTests(unittest.TestCase):
 
 
 class OldKernelInventoryTests(unittest.TestCase):
-    """§2.5/§4.7: leftover kernels are annotated and warned about, never purged."""
+    """§2.5/§4.7: leftover kernels are annotated with what happens to them."""
 
     def test_current_symlink_is_never_offered_for_removal(self):
         """`vkpurge list` prints "current" — the /boot/vmlinuz-current SYMLINK.
@@ -1503,24 +1503,22 @@ class OldKernelInventoryTests(unittest.TestCase):
             ["6.12.90_1-cachy", "6.12.95_1"], known_good="6.12.95_1",
             size_of=lambda _k: 232448)
         text = "\n".join(cli.old_kernel_lines(items))
-        self.assertIn("6.12.95_1 — 227 MB   [rollback target: KEEP]", text)
+        self.assertIn("6.12.95_1 — 227 MB   [the way back if the newest "
+                      "kernel fails: KEEP]", text)
         self.assertIn("sudo vkpurge rm 6.12.90_1-cachy", text)
         self.assertNotIn("sudo vkpurge rm 6.12.95_1\n", text + "\n")
 
-    def test_single_spare_is_not_warned_about(self):
-        items = cli.classify_old_kernels(["6.12.90_1-cachy"])
-        self.assertNotIn("piling up", "\n".join(cli.old_kernel_lines(items)))
-
-    def test_more_than_one_spare_warns_with_total_size(self):
-        """The owner's call: don't auto-purge, but don't let them pile up
-        silently either."""
+    def test_prunable_kernels_say_when_they_go_instead_of_a_command(self):
         items = cli.classify_old_kernels(
-            ["6.12.80_1-cachy", "6.12.90_1-cachy", "6.12.95_1"],
-            known_good="6.12.95_1", size_of=lambda _k: 232448)
+            ["6.12.90_1-cachy", "6.12.95_1-cachy"], known_good="6.12.103_1-cachy",
+            running="6.12.103_1-cachy", spare="6.12.95_1-cachy", prunable=True)
+        roles = {i.kver: i.role for i in items}
+        self.assertEqual(roles, {"6.12.90_1-cachy": "superseded",
+                                 "6.12.95_1-cachy": "fallback"})
         text = "\n".join(cli.old_kernel_lines(items))
-        self.assertIn("warning: 2 superseded kernels are piling up", text)
-        self.assertIn("454 MB", text)
-        self.assertIn("one spare is enough", text)
+        self.assertIn("6.12.90_1-cachy — size unknown   (superseded — the next "
+                      "update removes it)", text)
+        self.assertNotIn("vkpurge", text)
 
     def test_size_unknown_degrades_gracefully(self):
         items = cli.classify_old_kernels(["6.12.90_1-cachy"],

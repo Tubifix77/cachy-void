@@ -237,14 +237,13 @@ is done the kernel simply stays paused while everything else still updates.</p>
 
 <p><b style="color:{FG}">[4] Maintenance</b><br>
 Orphaned packages and the downloaded-package cache — <b>Clean up</b> reclaims
-that space, and that is <i>all</i> it removes. Kernels are never deleted here:
-not by <b>Clean up</b>, not by any other button, because a kernel that boots
-fine today can still fail next week on something you have not done yet, and
-rebuilding one takes hours. Leftover kernels are only <i>reported</i> — with
-their size, and labelled by role (your rollback target, the running one, or a
-mere spare) — each carrying the exact <code>vkpurge</code> command to remove it
-yourself. If spares start piling up you also get a warning. Deleting a kernel
-stays your decision, never the updater's.</p>
+that space. Old kernels are listed here too, each labelled with what happens
+to it. The update keeps two: the one you are running, and the one that worked
+before it — the way back if the newest kernel ever fails. Older Cachy-Void
+kernels, and their driver builds, are removed by the next update once the
+newest kernel has proved itself. A kernel Cachy-Void did not build is never
+touched; it carries the exact <code>vkpurge</code> command to remove it
+yourself.</p>
 
 <p><b style="color:{FG}">Boot known-good kernel</b><br>
 Appears only when the kernel you are running is not the one recorded as

@@ -275,6 +275,23 @@ class ExternalModeTests(unittest.TestCase):
         self.assertEqual(state["known_good"]["kver"], "6.12.103_1-cachy")
         self.assertIsNone(state["candidate"])
 
+    def test_promotion_records_the_kernel_it_replaced_as_previous_good(self):
+        """The replaced known-good kernel is the last one that worked -- the
+        way back the CLI's kernel prune must keep."""
+        d = _daemon(self.tmp, FakeChecker([report(True)]),
+                    uname="6.12.103_1-cachy",
+                    promote_grub=lambda kver: None,
+                    state="STAGED",
+                    candidate={"pkgver": "6.12.103_1",
+                               "kver": "6.12.103_1-cachy"},
+                    known_good={"kver": "6.12.95_1-cachy", "grub_ref": None},
+                    staged_boot_id="B",
+                    grub={"mode": "external", "candidate_ref": None})
+        self.assertEqual(d.confirm_boot(), _health.PROMOTE)
+        state = d.state_store.load()
+        self.assertEqual(state["known_good"]["kver"], "6.12.103_1-cachy")
+        self.assertEqual(state["previous_good"], "6.12.95_1-cachy")
+
     def test_failed_physical_promotion_leaves_confirming_for_retry(self):
         # A grub write failure must NOT advance the bookkeeping: the default
         # still points at known-good (safe) and the next boot retries.
