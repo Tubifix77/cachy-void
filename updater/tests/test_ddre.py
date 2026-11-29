@@ -235,6 +235,33 @@ class QueueAlgebraTests(unittest.TestCase):
         plan = build_queue(xb, targets=["mesa"], blacklist=[])
         self.assertEqual(plan.q_deploy, ["mesa"])          # P: 1.0_1 < 1.1_1
 
+    def test_versions_are_queried_for_targets_only(self):
+        # Each inst_pkgver() is one subprocess on the real facade. Asking it for
+        # every installed package made --status spawn ~550 processes on a
+        # desktop install -- the bulk of the window's check -- for versions
+        # nothing reads. Non-targets must still count toward S(I), though:
+        # q_build is gated on it.
+        asked = []
+
+        class Counting(FakeXbps):
+            def inst_pkgver(self, b):
+                asked.append(b)
+                return super().inst_pkgver(b)
+
+        others = [f"pkg{i}" for i in range(200)]
+        xb = Counting(
+            installed=["mesa-dri", "mesa-dev", *others],
+            src_map={"mesa-dri": "mesa", "mesa-dev": "mesa",
+                     **{o: o for o in others}},
+            inst_ver={"mesa-dri": "1.0_1", "mesa-dev": "1.0_1"},   # others: none
+            repo_ver={"mesa": "1.1_1"},
+            local_updates=["mesa"],
+        )
+        plan = build_queue(xb, targets=["mesa"], blacklist=[])
+        self.assertEqual(sorted(asked), ["mesa-dev", "mesa-dri"])
+        self.assertEqual(plan.q_build, ["mesa"])
+        self.assertEqual(plan.q_deploy, ["mesa"])
+
 
 # --------------------------------------------------------------------------
 # §7.4 Topological ordering

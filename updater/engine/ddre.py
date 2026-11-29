@@ -103,15 +103,22 @@ def build_queue(xbps: XbpsLike, targets: Sequence[str],
     black = set(blacklist)
     repo_set = {str(r) for r in local_repos}
 
+    # S(I) needs every installed srcpkg, but versions and binpkg lists are only
+    # ever read for allowlist targets (P and O below range over tset & S(I)).
+    # Querying the version of EVERY installed package cost one subprocess each
+    # -- 550 of them on a desktop install, the bulk of the window's "Checking
+    # for updates…" wait -- to compute numbers nothing looked at.
+    s_i: set[str] = set()
     inst_vers: dict[str, set[str]] = defaultdict(set)
     inst_bins: dict[str, list[str]] = defaultdict(list)
     for b in xbps.installed():
         s = xbps.srcpkg_of(b)
         if s is None:
             continue
-        inst_vers[s].add(_version_of(xbps.inst_pkgver(b)))
-        inst_bins[s].append(b)
-    s_i = set(inst_vers)
+        s_i.add(s)
+        if s in tset:
+            inst_vers[s].add(_version_of(xbps.inst_pkgver(b)))
+            inst_bins[s].append(b)
 
     L = {norm(x) for x in xbps.show_local_updates()}
     M = {t for t in tset if xbps.repo_ver(t) is None}
