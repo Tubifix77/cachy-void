@@ -23,7 +23,6 @@ proposals.
 | Idea | Verdict | Reopens if |
 |---|---|---|
 | **ananicy-cpp** (automatic nice/ioprio rules for games) | Ruled out permanently. The largest genuinely missing piece of CachyOS substance, and rejected anyway: it is not in Void's repos, so adopting it means maintaining a srcpkg *and* a community rules file forever — disqualified by the selection rule, not by philosophy fit | Void packages it upstream (`xbps-query -Rs ananicy` returns a hit) |
-| **sched-ext / scx userspace schedulers** | Same disposition — no Void packages, and BORE *is* the project's scheduler identity | Void packages it upstream |
 | **linux-tkg / XanMod** | Rejected. `linux-cachy` forks Void's **own** kernel template plus the BORE patch; adopting a foreign kernel tree would replace the thing that makes the fork maintainable, and BORE already works | never |
 | **A `pipewire` runit service** | Never add one. PipeWire starts as a user-session/DBus service on Void; a system service would fight it | never |
 | **Alternative global allocator system-wide** (jemalloc/scudo via `LD_PRELOAD`) | Not closed — still an open question, tracked in `future-ideas.md` §3. Listed here only because it is often *assumed* rejected: the lean is reject for the base overlay, at most an opt-in per-game tweak | — (see future-ideas §3) |

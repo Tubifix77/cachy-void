@@ -1,0 +1,18 @@
+# Cachy-Void — NVIDIA runtime power management (architecture.md §3.3).
+# Provenance: CachyOS-Settings usr/lib/udev/rules.d/71-nvidia.rules (verified
+# 2026-12-02), verbatim. The other half of NVreg_DynamicPowerManagement=0x02 in
+# 99-cachy-nvidia.conf: the driver option lets the GPU power down, but the
+# kernel only allows it once the PCI device's power/control is "auto" -- and a
+# PCI device defaults to "on". Without this rule the option did nothing.
+# Effective on Turing-or-newer mobile dGPUs; on older generations and desktops
+# the driver keeps the card awake itself, so "auto" changes nothing there.
+
+# Enable runtime PM for NVIDIA VGA/3D controller devices on driver bind
+ACTION=="add|bind", SUBSYSTEM=="pci", DRIVERS=="nvidia", \
+    ATTR{vendor}=="0x10de", ATTR{class}=="0x03[0-9]*", \
+    TEST=="power/control", ATTR{power/control}="auto"
+
+# Disable runtime PM for NVIDIA VGA/3D controller devices on driver unbind
+ACTION=="remove|unbind", SUBSYSTEM=="pci", DRIVERS=="nvidia", \
+    ATTR{vendor}=="0x10de", ATTR{class}=="0x03[0-9]*", \
+    TEST=="power/control", ATTR{power/control}="on"

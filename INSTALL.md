@@ -182,7 +182,7 @@ sudoers fragment is validated with `visudo -c` before it is ever activated.
 | `void-repo-multilib` (+ `-nonfree` if your host uses nonfree) | **Packages, not files.** Enables Void's 32-bit repository so Steam/Proton and the 32-bit overlays work; ledger-recorded, removed again by `--uninstall`. Skip with `--no-multilib` (§12). |
 | 32-bit driver libs: `nvidia<series>-libs-32bit` *or* `mesa-dri-32bit`, plus `libglvnd-32bit` + `vulkan-loader-32bit` | Chosen from the driver actually installed. Optional installs — a miss warns rather than failing the deploy. |
 | `/etc/udev/rules.d/60-ioschedulers.rules` | Per-medium I/O schedulers. |
-| `/etc/udev/rules.d/{20-audio-pm,40-rtaudio-perms,50-sata-alpm}.rules` | CachyOS-settings parity (§3.3): HDA power-save off on AC (anti-crackle), RT-audio timer/latency device perms, SATA ALPM off. |
+| `/etc/udev/rules.d/{20-audio-pm,40-rtaudio-perms,50-sata-alpm,71-nvidia-runtime-pm}.rules` | CachyOS-settings parity (§3.3): HDA power-save off on AC (anti-crackle), RT-audio timer/latency device perms, SATA ALPM off, NVIDIA dGPU allowed to power down when idle (Turing-or-newer laptops; no effect on older cards). |
 | `/etc/modprobe.d/99-gaming-input.conf`, `/etc/modules-load.d/cachy.conf` | Input polling + BBR module. |
 | `/etc/modprobe.d/99-cachy-watchdog.conf` | Blacklists the unused hardware watchdogs (`iTCO_wdt`/`sp5100_tco`) — §3.3. |
 | `/etc/modprobe.d/99-cachy-amdgpu.conf` | Modern `amdgpu` driver for GCN 1.0/2.x AMD cards (Vulkan/RADV); inert on non-AMD machines — §3.3. |

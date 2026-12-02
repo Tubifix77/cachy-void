@@ -120,6 +120,15 @@ Each of these needs a decision rather than another mention.
 - **`options nvidia-drm fbdev=1`** — a modern-driver-only KMS tweak (we already
   run `modeset=1`). Irrelevant to the nvidia470 legacy testbed; only meaningful
   once a modern-GPU target exists.
+- **sched-ext / scx schedulers** (reopened 2026-12-02 from `rejected-ideas.md`:
+  its condition, "Void packages it upstream", is met — `scx` 1.1.3). Two things
+  stand between the package and a use. Our kernel is not built with
+  `CONFIG_SCHED_CLASS_EXT` (nor are Void's), so it needs a config-fragment line
+  plus the BPF/BTF options it depends on, which G2 would then have to check.
+  And a loaded scx scheduler takes over ordinary tasks by default, so BORE
+  stops scheduling them — the project's scheduler identity, swapped out at
+  runtime. The honest shape is an opt-in experiment on a kernel that can run
+  either, measured against BORE, not a default.
 - **A second hardware target.** The living-room Asus GR8 mini-PC was the original
   second box. Anything claimed for modern GPUs (Wayland, explicit sync, `fbdev`,
   gamescope) needs hardware like that to be more than theory.

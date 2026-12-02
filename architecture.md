@@ -299,6 +299,17 @@ Apply: `sudo udevadm control --reload && sudo udevadm trigger`.
   shipped under the §3.1 performance-over-hardening stance; override with `=1`
   in a later modprobe.d file to revert per-box). Takes effect when the module
   loads, i.e. next boot on a running system.
+- **`71-nvidia-runtime-pm.rules`** (adopted 2026-12-02, verbatim CachyOS
+  `71-nvidia.rules`) — sets the NVIDIA PCI function's `power/control` to `auto`
+  on driver bind (`on` again on unbind). The other half of
+  `DynamicPowerManagement=0x02`: the driver option permits powering down, but
+  the kernel only runtime-suspends a PCI device whose `power/control` is
+  `auto`, and the default is `on` — so until this rule the option was inert
+  everywhere, not only on old cards. Effective on Turing-or-newer mobile dGPUs;
+  on older generations the driver holds the card awake itself. **Honesty note:
+  untested on hardware where it matters** — the reference box's GT 730M (Kepler,
+  nvidia470) is exactly the case where it changes nothing. What to watch on a
+  modern laptop: the dGPU failing to wake for `prime-run`.
 
 ---
 

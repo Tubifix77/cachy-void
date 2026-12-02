@@ -1385,6 +1385,7 @@ do_install() {
     install_file "$SYS_DIR/udev/20-audio-pm.rules"      /etc/udev/rules.d/20-audio-pm.rules      0644 root root
     install_file "$SYS_DIR/udev/40-rtaudio-perms.rules" /etc/udev/rules.d/40-rtaudio-perms.rules 0644 root root
     install_file "$SYS_DIR/udev/50-sata-alpm.rules"     /etc/udev/rules.d/50-sata-alpm.rules     0644 root root
+    install_file "$SYS_DIR/udev/71-nvidia-runtime-pm.rules" /etc/udev/rules.d/71-nvidia-runtime-pm.rules 0644 root root
     install_file "$SYS_DIR/modprobe.d/99-cachy-watchdog.conf" /etc/modprobe.d/99-cachy-watchdog.conf 0644 root root
     install_file "$SYS_DIR/modprobe.d/99-cachy-amdgpu.conf"  /etc/modprobe.d/99-cachy-amdgpu.conf  0644 root root
     install_file "$SYS_DIR/modprobe.d/99-cachy-nvidia.conf"  /etc/modprobe.d/99-cachy-nvidia.conf  0644 root root
