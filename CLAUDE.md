@@ -69,7 +69,10 @@ button has never been *clicked* (the phrase it keys off, "kernel INCLUDED", is
 confirmed present in the live CLI output, but that is an evidence chain, not a
 press); the veto being consumed by a genuine scheduled run is WSL-tested only;
 `--status`'s `RUN IN PROGRESS` line is test-covered but was never observed on
-the box; and **the streamed build log remains untested in anger** -- the
+the box; the kernel prune has run on the box (2026-11-29: five kernels and
+their DKMS builds removed, 6.12.119 + the way back 6.12.116 kept) but only
+called by hand -- its two real triggers, the boot-time PROMOTE and the start
+of a `--commit`, wait for the next kernel; and **the streamed build log remains untested in anger** -- the
 6.12.111 build predated the deploy, so it still wrote its log at exit. Whether
 per-line flushing is genuinely timely under `xbps-src`, or arrives in chunks
 because `make` block-buffers into the pipe, waits for the next kernel build.
