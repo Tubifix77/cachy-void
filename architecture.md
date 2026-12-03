@@ -306,10 +306,14 @@ Apply: `sudo udevadm control --reload && sudo udevadm trigger`.
   the kernel only runtime-suspends a PCI device whose `power/control` is
   `auto`, and the default is `on` — so until this rule the option was inert
   everywhere, not only on old cards. Effective on Turing-or-newer mobile dGPUs;
-  on older generations the driver holds the card awake itself. **Honesty note:
-  untested on hardware where it matters** — the reference box's GT 730M (Kepler,
-  nvidia470) is exactly the case where it changes nothing. What to watch on a
-  modern laptop: the dGPU failing to wake for `prime-run`.
+  on older generations the driver holds the card awake itself. Observed on
+  the reference box (2026-12-03): the rule fires (`power/control` `on` →
+  `auto`) and the GT 730M (Kepler, nvidia470) stays `active` with zero
+  suspended time, as predicted — so the rule is proven to apply and to be
+  harmless there, and **still untested where it matters**. What to watch on a
+  modern laptop: the dGPU failing to wake for `prime-run`. Void's eudev
+  `udevadm trigger` has no `--action=bind`; boot-time coldplug and a manual
+  `--action=add` both reach the rule.
 
 ---
 
